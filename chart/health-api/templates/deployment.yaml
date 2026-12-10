@@ -4,6 +4,11 @@ metadata:
   name: {{ .Release.Name }}
 spec:
   replicas: {{ .Values.replicaCount }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
   selector:
     matchLabels:
       app.kubernetes.io/instance: {{ .Release.Name | quote }}
@@ -25,7 +30,7 @@ spec:
             - name: APP_ENVIRONMENT
               value: kubernetes
             - name: APP_VERSION
-              value: {{ .Chart.AppVersion | quote }}
+              value: {{ .Values.releaseVersion | default .Chart.AppVersion | quote }}
             - name: POD_NAME
               valueFrom:
                 fieldRef:
@@ -43,7 +48,7 @@ spec:
               containerPort: 8080
           readinessProbe:
             httpGet:
-              path: /healthz
+              path: {{ .Values.readinessPath | quote }}
               port: http
           livenessProbe:
             httpGet:

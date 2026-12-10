@@ -1,4 +1,6 @@
 replicaCount: 3
+releaseVersion: ""
+readinessPath: /healthz
 image:
   repository: health-api
   tag: dev

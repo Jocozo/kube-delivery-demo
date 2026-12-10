@@ -2,5 +2,5 @@ apiVersion: v2
 name: health-api
 description: Interactive Kubernetes delivery and replica-routing demo
 type: application
-version: 0.2.0
+version: 0.3.0
 appVersion: "2.0.0"

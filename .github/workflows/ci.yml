@@ -53,6 +53,8 @@ jobs:
           print("Replicas reached through the Service:", sorted(pods))
           assert len(pods) >= 2, f"expected Service routing across replicas, reached only {pods}"
           PY
+      - name: Demonstrate automatic rollback under Service traffic
+        run: python3 scripts/rollback_demo.py
       - name: Show deployment information on failure
         if: failure()
         run: |
