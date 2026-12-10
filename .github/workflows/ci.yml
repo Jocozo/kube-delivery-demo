@@ -1,0 +1,42 @@
+name: Test and deploy to kind
+on:
+  pull_request:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest -v
+      - run: helm lint chart/health-api
+      - name: Build container
+        run: docker build -t health-api:dev .
+      - name: Start Kubernetes and preload image
+        run: |
+          go install sigs.k8s.io/kind@v0.29.0
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+          "$(go env GOPATH)/bin/kind" create cluster --name portfolio --wait 120s
+          "$(go env GOPATH)/bin/kind" load docker-image health-api:dev --name portfolio
+      - name: Install Helm release and check service
+        run: |
+          helm upgrade --install health-api chart/health-api --wait --timeout 120s
+          kubectl port-forward --address 127.0.0.1 service/health-api 18080:80 &
+          pf=$!
+          trap 'kill "$pf" 2>/dev/null || true' EXIT
+          curl --retry 8 --retry-connrefused --retry-delay 1 --max-time 3 -fsS http://127.0.0.1:18080/healthz |
+            python3 -c 'import json,sys; assert json.load(sys.stdin) == {"status": "ok"}'
+      - name: Show deployment information on failure
+        if: failure()
+        run: |
+          kubectl get pods,services -o wide || true
+          kubectl describe deployment health-api || true
+          kubectl logs deployment/health-api || true
+      - name: Delete temporary cluster
+        if: always()
+        run: if command -v kind >/dev/null; then kind delete cluster --name portfolio; fi
