@@ -1,10 +1,12 @@
 import json
+import os
 import threading
 import unittest
+from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.request import urlopen
 
-from app import Handler, ThreadingHTTPServer
+from app import Handler, ThreadingHTTPServer, route
 
 
 class ApiTest(unittest.TestCase):
@@ -21,17 +23,38 @@ class ApiTest(unittest.TestCase):
         cls.thread.join()
         cls.server.server_close()
 
-    def test_root(self):
+    def test_root_contract_is_unchanged(self):
         with urlopen(self.base + "/", timeout=3) as response:
             self.assertEqual(json.load(response), {"service": "health-api"})
 
-    def test_health(self):
+    def test_health_contract_is_unchanged(self):
         with urlopen(self.base + "/healthz", timeout=3) as response:
             self.assertEqual(response.status, 200)
             self.assertEqual(json.load(response), {"status": "ok"})
+
+    def test_identity_reports_runtime(self):
+        with patch.dict(os.environ, {"POD_NAME": "pod-a", "POD_NAMESPACE": "demo", "NODE_NAME": "node-a", "APP_VERSION": "test", "KUBE_DEMO_SIMULATE": ""}, clear=False):
+            status, payload = route("/api/identity?cache-bust=1")
+        self.assertEqual(status, 200)
+        self.assertEqual(payload["pod"], "pod-a")
+        self.assertEqual(payload["namespace"], "demo")
+        self.assertEqual(payload["node"], "node-a")
+        self.assertFalse(payload["simulated"])
+
+    def test_dashboard_is_html(self):
+        with urlopen(self.base + "/dashboard", timeout=3) as response:
+            body = response.read().decode()
+            self.assertEqual(response.status, 200)
+            self.assertIn("text/html", response.headers["Content-Type"])
+            self.assertIn("Live traffic laboratory", body)
+            self.assertIn("Launch bounded burst", body)
 
     def test_missing(self):
         with self.assertRaises(HTTPError) as error:
             urlopen(self.base + "/missing", timeout=3)
         with error.exception as response:
             self.assertEqual(response.code, 404)
+
+
+if __name__ == "__main__":
+    unittest.main()

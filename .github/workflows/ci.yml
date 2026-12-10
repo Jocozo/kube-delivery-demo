@@ -26,15 +26,37 @@ jobs:
       - name: Install Helm release and check service
         run: |
           helm upgrade --install health-api chart/health-api --wait --timeout 120s
+          kubectl wait --for=condition=available deployment/health-api --timeout=120s
+          test "$(kubectl get deployment health-api -o jsonpath='{.status.readyReplicas}')" = "3"
+
           kubectl port-forward --address 127.0.0.1 service/health-api 18080:80 &
           pf=$!
           trap 'kill "$pf" 2>/dev/null || true' EXIT
           curl --retry 8 --retry-connrefused --retry-delay 1 --max-time 3 -fsS http://127.0.0.1:18080/healthz |
             python3 -c 'import json,sys; assert json.load(sys.stdin) == {"status": "ok"}'
+          curl --max-time 3 -fsS http://127.0.0.1:18080/dashboard | grep -q "Live traffic laboratory"
+
+      - name: Verify real Service routing across replicas
+        run: |
+          caller=$(kubectl get pods -l app.kubernetes.io/instance=health-api -o jsonpath='{.items[0].metadata.name}')
+          kubectl exec -i "$caller" -- python - <<'PY'
+          import json
+          from urllib.request import urlopen
+
+          pods = set()
+          for request in range(30):
+              with urlopen(f"http://health-api/api/identity?ci={request}", timeout=3) as response:
+                  payload = json.load(response)
+                  assert payload["status"] == "ok"
+                  assert payload["simulated"] is False
+                  pods.add(payload["pod"])
+          print("Replicas reached through the Service:", sorted(pods))
+          assert len(pods) >= 2, f"expected Service routing across replicas, reached only {pods}"
+          PY
       - name: Show deployment information on failure
         if: failure()
         run: |
-          kubectl get pods,services -o wide || true
+          kubectl get pods,services,endpoints -o wide || true
           kubectl describe deployment health-api || true
           kubectl logs deployment/health-api || true
       - name: Delete temporary cluster

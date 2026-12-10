@@ -1,14 +1,28 @@
-# Kubernetes Delivery Demo
+# Kubernetes Delivery Dashboard
 
-A small Python API that shows how GitHub Actions, Helm, and Kubernetes fit together. On each change, CI runs HTTP tests, builds a container, loads it into an ephemeral kind cluster, installs the Helm chart, and verifies the health endpoint through the Kubernetes Service. No public container registry or cloud credentials required.
+A small Python API with a visual traffic lab that shows how GitHub Actions, Helm, and Kubernetes fit together. The original API contract stays intact while the dashboard measures response time, success/failure, and which replica answered each request.
+
+Open `/dashboard`, choose a bounded burst of 4–24 requests, and watch one Kubernetes Service distribute the traffic across three pods.
 
 | Skill | Where to look |
 | --- | --- |
-| GitHub Actions | .github/workflows/ci.yml: tests, build, deployment, smoke test, diagnostics, cleanup |
-| Helm | chart/health-api: versioned chart with configurable image and replica count |
-| Kubernetes | Deployment, ClusterIP Service, readiness/liveness probes, resource limits |
+| Interactive UI | `dashboard.html`: dependency-free dashboard and request trace |
+| Python API | `app.py`: stable health contract plus pod identity endpoint |
+| GitHub Actions | `.github/workflows/ci.yml`: tests, build, kind deployment, real routing check |
+| Helm | `chart/health-api`: three replicas and Downward API pod metadata |
+| Kubernetes | Deployment, ClusterIP Service, probes, restricted container security |
 
-## Run locally
+## Open the safe local preview
+
+The preview needs only Python 3. It listens on loopback and simulates three replica identities; it does **not** start Docker, WSL, a VM, or Kubernetes.
+
+```powershell
+python preview.py
+```
+
+Open <http://127.0.0.1:4173/dashboard>. The blue notice in the dashboard identifies this mode as a local simulation.
+
+## Run the real Kubernetes demo
 
 Requires Python 3, Docker with Linux containers, kind, kubectl, and Helm. Use a disposable kind cluster, not a production cluster.
 
@@ -22,8 +36,15 @@ helm --kube-context kind-portfolio upgrade --install health-api chart/health-api
 kubectl --context kind-portfolio port-forward service/health-api 18080:80
 ```
 
-Open http://127.0.0.1:18080/healthz from your browser. Expect `{"status": "ok"}`. Stop port forwarding with Ctrl+C, then run `kind delete cluster --name portfolio`.
+Open <http://127.0.0.1:18080/dashboard>. In Kubernetes, the notice switches to **LIVE KUBERNETES** and the request trace uses real pod and node names supplied by the Downward API.
 
-## Make it yours
+Stop port forwarding with Ctrl+C, then run `kind delete cluster --name portfolio`.
 
-Change `replicaCount` to 2, rerun the deployment, and verify both pods become ready. Add a screenshot or link to a successful Actions run before sharing the project in an application. This is a CI deployment demo, not a production deployment.
+## API contract
+
+- `GET /` → `{"service": "health-api"}` (unchanged)
+- `GET /healthz` → `{"status": "ok"}` (unchanged)
+- `GET /api/identity` → runtime identity used by the dashboard
+- `GET /dashboard` → interactive traffic lab
+
+This remains a CI delivery demo, not a production deployment or load-testing tool. Bursts are intentionally capped at 24 requests.
