@@ -22,6 +22,8 @@ python preview.py
 
 Open <http://127.0.0.1:4173/dashboard>. The blue notice in the dashboard identifies this mode as a local simulation.
 
+Select **Replay failed release** to play a recorded Kubernetes run. Its timeline, request results and per-request timings come from a GitHub Actions capture. The 4× default speeds up playback while preserving the original offsets. The panel links to the source run and sanitized JSON. Replace the bundled evidence only with a verified capture from the `rollback-replay` Actions artifact.
+
 ## Run the real Kubernetes demo
 
 Requires Python 3, Docker with Linux containers, kind, kubectl, and Helm. Use a disposable kind cluster, not a production cluster.

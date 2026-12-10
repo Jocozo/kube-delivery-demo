@@ -35,6 +35,8 @@ jobs:
           curl --retry 8 --retry-connrefused --retry-delay 1 --max-time 3 -fsS http://127.0.0.1:18080/healthz |
             python3 -c 'import json,sys; assert json.load(sys.stdin) == {"status": "ok"}'
           curl --max-time 3 -fsS http://127.0.0.1:18080/dashboard | grep -q "Live traffic laboratory"
+          curl --max-time 3 -fsS http://127.0.0.1:18080/api/rollback-replay |
+            python3 -c 'import json,sys; replay = json.load(sys.stdin); assert replay["schemaVersion"] == 1 and replay["requests"]'
 
       - name: Verify real Service routing across replicas
         run: |

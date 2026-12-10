@@ -8,6 +8,11 @@ from urllib.parse import urlsplit
 
 
 APP_DIR = Path(__file__).resolve().parent
+ASSETS = {
+    "/dashboard": ("dashboard.html", "text/html; charset=utf-8"),
+    "/rollback-replay.js": ("rollback-replay.js", "text/javascript; charset=utf-8"),
+    "/api/rollback-replay": ("evidence/rollback-replay.json", "application/json"),
+}
 _simulation_lock = threading.Lock()
 _simulation_index = 0
 
@@ -59,18 +64,21 @@ def route(path):
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         clean_path = urlsplit(self.path).path
-        if clean_path == "/dashboard":
+        if clean_path in ASSETS:
+            filename, content_type = ASSETS[clean_path]
             try:
-                body = (APP_DIR / "dashboard.html").read_bytes()
+                body = (APP_DIR / filename).read_bytes()
             except OSError:
-                self._send_json(500, {"error": "dashboard unavailable"})
+                status = 503 if clean_path == "/api/rollback-replay" else 500
+                self._send_json(status, {"error": "requested resource unavailable"})
                 return
             self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
-            self.send_header("Content-Security-Policy", "default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'")
+            if clean_path == "/dashboard":
+                self.send_header("Content-Security-Policy", "default-src 'self'; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'")
             self.end_headers()
             self.wfile.write(body)
             return

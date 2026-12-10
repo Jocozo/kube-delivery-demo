@@ -48,6 +48,20 @@ class ApiTest(unittest.TestCase):
             self.assertIn("text/html", response.headers["Content-Type"])
             self.assertIn("Live traffic laboratory", body)
             self.assertIn("Launch bounded burst", body)
+            self.assertIn("Replay failed release", body)
+
+    def test_replay_serves_recorded_events_and_requests(self):
+        with urlopen(self.base + "/api/rollback-replay", timeout=3) as response:
+            replay = json.load(response)
+            self.assertEqual(response.headers.get_content_type(), "application/json")
+        self.assertEqual(replay["schemaVersion"], 1)
+        self.assertTrue(replay["source"]["runId"].isdigit())
+        self.assertEqual([event["kind"] for event in replay["events"]],
+                         ["upgrade", "readiness", "rollback", "restored"])
+        self.assertEqual(replay["requests"][0]["atMs"], 0)
+        self.assertGreaterEqual(replay["requests"][-1]["atMs"], replay["events"][-1]["atMs"])
+        self.assertTrue(all(left["atMs"] < right["atMs"]
+                            for left, right in zip(replay["requests"], replay["requests"][1:])))
 
     def test_missing(self):
         with self.assertRaises(HTTPError) as error:
