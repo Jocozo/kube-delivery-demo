@@ -54,7 +54,15 @@ jobs:
           assert len(pods) >= 2, f"expected Service routing across replicas, reached only {pods}"
           PY
       - name: Demonstrate automatic rollback under Service traffic
+        env:
+          ROLLBACK_REPLAY_EXPORT: ${{ runner.temp }}/rollback-replay.json
         run: python3 scripts/rollback_demo.py
+      - name: Save rollback replay evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: rollback-replay
+          path: ${{ runner.temp }}/rollback-replay.json
+          if-no-files-found: error
       - name: Show deployment information on failure
         if: failure()
         run: |

@@ -205,7 +205,7 @@ def summarize(samples, markers, evidence, problem):
             summary.write("\n".join(lines) + "\n")
 
 
-def exercise(path, markers, evidence):
+def exercise(path, markers, evidence, events):
     base = deployment()
     template = base["spec"]["template"]
     replicas = base["spec"]["replicas"]
@@ -231,6 +231,8 @@ def exercise(path, markers, evidence):
             )
             collect_baseline(sampler, path, version)
             markers["upgrade"] = time.time()
+            events.append((markers["upgrade"], "upgrade", "Upgrade started",
+                           f"Helm attempted the candidate release with {replicas} healthy replicas in place."))
             upgrade = subprocess.Popen(
                 [*HELM, "upgrade", RELEASE, "chart/health-api", "--atomic", "--timeout", "40s",
                  "--set-string", f"releaseVersion={BAD_VERSION}", "--set-string", f"readinessPath={BAD_PATH}"],
@@ -253,6 +255,9 @@ def exercise(path, markers, evidence):
                     f"Unexpected ready Service endpoints during upgrade: {sorted(ready_pods)}")
             evidence.append(f"The Service had {len(ready_pods)} ready endpoints during the upgrade. "
                             "The candidate was absent from that set.")
+            events.append((time.time(), "readiness", "Readiness failure observed",
+                           f"The candidate was unready and returned HTTP {responses['readiness']} on its readiness path. "
+                           f"The Service still had {len(ready_pods)} ready endpoints."))
 
             output, _ = upgrade.communicate(timeout=90)
             markers["recovery"] = time.time()
@@ -275,6 +280,12 @@ def exercise(path, markers, evidence):
                     and restored["status"].get("readyReplicas") == replicas
                     and restored["status"].get("updatedReplicas") == replicas,
                     "Automatic rollback did not restore the original template, values and ready replicas")
+            events.append((markers["recovery"], "rollback", "Helm rollback completed",
+                           f"Revision {revisions[1]['revision']} timed out. Helm deployed revision "
+                           f"{revisions[-1]['revision']} by rolling back to revision {original_revision['revision']}."))
+            events.append((time.time(), "restored", "Healthy replicas verified",
+                           f"The original template and Helm values were restored. "
+                           f"All {replicas} replicas were updated and ready."))
             for entry in revisions:
                 evidence.append(f"Helm revision {entry['revision']} · {entry['status']} · {entry['description']}")
             evidence.append(f"Automatic rollback restored the saved pod template and Helm values, "
@@ -295,14 +306,50 @@ def exercise(path, markers, evidence):
             "Some Service samples failed or returned an unexpected release version")
 
 
+def export_replay(path, samples, events):
+    start = samples[0]["started"]
+    aliases = {}
+    requests = []
+    for sample in samples:
+        pod = sample.get("pod")
+        requests.append({
+            "atMs": round((sample["started"] - start) * 1000, 1),
+            "durationMs": sample["ms"],
+            "ok": bool(sample.get("healthy")),
+            "httpStatus": sample.get("http"),
+            "version": sample.get("version"),
+            "replica": aliases.setdefault(pod, f"Replica {len(aliases) + 1}") if pod else None,
+        })
+    data = {
+        "schemaVersion": 1,
+        "source": {
+            "runId": os.environ["GITHUB_RUN_ID"],
+            "attempt": int(os.environ["GITHUB_RUN_ATTEMPT"]),
+            "commit": os.environ["GITHUB_SHA"],
+        },
+        "startedAt": utc(start),
+        "targetIntervalMs": round(INTERVAL * 1000),
+        "events": [
+            {"atMs": round((when - start) * 1000, 1), "kind": kind, "title": title, "detail": detail}
+            for when, kind, title, detail in events
+        ],
+        "requests": requests,
+    }
+    Path(path).write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    print("ROLLBACK_REPLAY_JSON " + json.dumps(data, separators=(",", ":")), flush=True)
+
+
 def main():
     markers = {}
     evidence = []
+    events = []
     problem = None
     with tempfile.TemporaryDirectory() as temporary:
         log = Path(temporary) / "samples.jsonl"
         try:
-            exercise(log, markers, evidence)
+            exercise(log, markers, evidence, events)
+            if replay_path := os.getenv("ROLLBACK_REPLAY_EXPORT"):
+                export_replay(replay_path, read_samples(log), events)
         except Exception as error:
             problem = str(error)
             raise
